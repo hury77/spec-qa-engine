@@ -1,0 +1,9 @@
+pyproject.toml
+domains/__init__.py
+domains/video/__init__.py
+engine/__init__.py
+spec_qa_engine.egg-info/PKG-INFO
+spec_qa_engine.egg-info/SOURCES.txt
+spec_qa_engine.egg-info/dependency_links.txt
+spec_qa_engine.egg-info/requires.txt
+spec_qa_engine.egg-info/top_level.txt

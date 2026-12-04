@@ -1,0 +1,6 @@
+pyyaml
+pydantic>=2.0
+
+[dev]
+pytest
+pyflakes

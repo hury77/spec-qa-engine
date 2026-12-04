@@ -1,0 +1,9 @@
+Metadata-Version: 2.4
+Name: spec-qa-engine
+Version: 0.1.0
+Requires-Python: >=3.9
+Requires-Dist: pyyaml
+Requires-Dist: pydantic>=2.0
+Provides-Extra: dev
+Requires-Dist: pytest; extra == "dev"
+Requires-Dist: pyflakes; extra == "dev"

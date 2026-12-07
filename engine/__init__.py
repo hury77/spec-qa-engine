@@ -1,7 +1,12 @@
-"""Core validation schema and offline profile registry for spec-qa-engine."""
+"""Core validation schema, rule evaluator, and offline profile registry for spec-qa-engine."""
 
 from __future__ import annotations
 
+from engine.evaluator import (
+    EvaluationResult,
+    evaluate_profile,
+    resolve_rules,
+)
 from engine.registry import (
     DuplicateProfileError,
     LoadedProfile,
@@ -42,6 +47,7 @@ __all__ = [
     "ContractModel",
     "Domain",
     "DuplicateProfileError",
+    "EvaluationResult",
     "FactSet",
     "Flag",
     "LoadedProfile",
@@ -62,6 +68,8 @@ __all__ = [
     "VariantSpec",
     "Verdict",
     "VerdictStatus",
+    "evaluate_profile",
     "load_profile_from_bytes",
     "load_profile_from_file",
+    "resolve_rules",
 ]

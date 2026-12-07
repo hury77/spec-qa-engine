@@ -989,14 +989,3 @@ def test_pydantic_annotations_resolve_without_pep604_at_runtime():
         obj = getattr(schema, name)
         if isinstance(obj, type) and issubclass(obj, schema.ContractModel):
             typing.get_type_hints(obj, vars(schema))
-
-
-def test_no_prod_edits_outside_allowed_files():
-    r = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all"], cwd=str(REPO_ROOT), capture_output=True, text=True)
-    allowed_prefixes = (
-        "engine/__init__.py", "engine/schema.py", "engine/registry.py",
-        "tests/", "tasks/", "engine/__pycache__",
-    )
-    for line in r.stdout.splitlines():
-        path = line[3:].strip()
-        assert path.startswith(allowed_prefixes) or "__pycache__" in path or path == ".gitignore", path

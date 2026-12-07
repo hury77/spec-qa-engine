@@ -1,4 +1,4 @@
-"""Core validation schema, rule evaluator, and offline profile registry for spec-qa-engine."""
+"""Core validation schema, rule evaluator, verdict aggregator, and QAEngine facade."""
 
 from __future__ import annotations
 
@@ -16,6 +16,10 @@ from engine.registry import (
     ProfileValidationError,
     load_profile_from_bytes,
     load_profile_from_file,
+)
+from engine.runner import (
+    DomainExtractor,
+    QAEngine,
 )
 from engine.schema import (
     CheckResult,
@@ -39,13 +43,24 @@ from engine.schema import (
     Verdict,
     VerdictStatus,
 )
+from engine.verdict import (
+    BLOCKING_FLAGS,
+    add_calendar_months,
+    aggregate_verdict,
+    build_error_verdict,
+    build_no_profile_verdict,
+    build_not_applicable_verdict,
+    collect_profile_flags,
+)
 
 __all__ = [
+    "BLOCKING_FLAGS",
     "CheckResult",
     "CheckSource",
     "CheckStatus",
     "ContractModel",
     "Domain",
+    "DomainExtractor",
     "DuplicateProfileError",
     "EvaluationResult",
     "FactSet",
@@ -58,6 +73,7 @@ __all__ = [
     "ProfileNotFoundError",
     "ProfileRegistry",
     "ProfileValidationError",
+    "QAEngine",
     "ReviewSpec",
     "RuleSpec",
     "RuleStrength",
@@ -68,6 +84,12 @@ __all__ = [
     "VariantSpec",
     "Verdict",
     "VerdictStatus",
+    "add_calendar_months",
+    "aggregate_verdict",
+    "build_error_verdict",
+    "build_no_profile_verdict",
+    "build_not_applicable_verdict",
+    "collect_profile_flags",
     "evaluate_profile",
     "load_profile_from_bytes",
     "load_profile_from_file",

@@ -351,11 +351,23 @@ class TestProductionProfiles:
 
     def test_allowed_container_and_codec_values(self) -> None:
         reg = ProfileRegistry([PROFILES_ROOT])
-        for pid in (SOCIAL, BROADCAST):
-            assert reg.get(pid).profile.rules["container.format"].allowed == [
-                "mov,mp4,m4a,3gp,3g2,mj2"
-            ]
-        assert reg.get(BROADCAST).profile.rules["video.codec"].allowed == ["h264", "prores"]
+        assert reg.get(SOCIAL).profile.rules["container.format"].allowed == [
+            "mov,mp4,m4a,3gp,3g2,mj2"
+        ]
+        assert reg.get(BROADCAST).profile.rules["container.format"].allowed == [
+            "mov,mp4,m4a,3gp,3g2,mj2",
+            "mxf",
+        ]
+        assert reg.get(BROADCAST).profile.rules["video.codec"].allowed == [
+            "h264",
+            "prores",
+            "mpeg2video",
+        ]
+        assert reg.get(BROADCAST).profile.rules["audio.codec"].allowed == [
+            "aac",
+            "pcm_s16le",
+            "pcm_s24le",
+        ]
         assert reg.get(SOCIAL).profile.rules["video.codec"].equals == "h264"
 
     def test_spec_literal_values_social(self) -> None:

@@ -1,7 +1,7 @@
 profile_id: "social.vertical.1080p"
 domain: "video"
 version: "1.0.0"
-description: "Vertical 9:16 Full HD (1080x1920) social video specification (H.264/AAC, EBU R128 -14.0 LUFS)."
+description: "Vertical 9:16 social video specification (720p/1080p/1440p, H.264/AAC, EBU R128 -14.0 LUFS)."
 
 source:
   url: "https://example.com/specs/video/social-vertical-1080p"
@@ -27,7 +27,10 @@ rules:
     strength: "required"
     on_missing: "fail"
   video.resolution:
-    equals: "1080x1920"
+    allowed:
+      - "1080x1920"
+      - "1440x2560"
+      - "720x1280"
     strength: "required"
     on_missing: "fail"
   video.aspect_ratio:

@@ -37,6 +37,9 @@ PROFILES_ROOT: Path = REPO_ROOT / "profiles"
 
 SOCIAL_PROFILE_ID = "social.vertical.1080p"
 BROADCAST_PROFILE_ID = "broadcast.hd.1080p25"
+DIGITAL_OLV_PROFILE_ID = "digital.olv.16x9"
+SOCIAL_SQUARE_PROFILE_ID = "social.square.1x1"
+SOCIAL_PORTRAIT_PROFILE_ID = "social.portrait.4x5"
 
 VALID_EVAL_DATE = date(2026, 12, 15)
 BOUNDARY_VALID_DATE = date(2027, 6, 1)
@@ -98,32 +101,79 @@ class TestProductionVideoProfilesRegistry:
     ) -> None:
         assert production_registry.list_ids() == [
             BROADCAST_PROFILE_ID,
+            DIGITAL_OLV_PROFILE_ID,
+            SOCIAL_PORTRAIT_PROFILE_ID,
+            SOCIAL_SQUARE_PROFILE_ID,
             SOCIAL_PROFILE_ID,
         ]
 
-        social_file = PROFILES_ROOT / "video" / "social_9x16_1080p.yaml"
-        broadcast_file = PROFILES_ROOT / "video" / "broadcast_16x9_1080p25.yaml"
+        expected_files = {
+            BROADCAST_PROFILE_ID: PROFILES_ROOT / "video" / "broadcast_16x9_1080p25.yaml",
+            DIGITAL_OLV_PROFILE_ID: PROFILES_ROOT / "video" / "digital_olv_16x9.yaml",
+            SOCIAL_PORTRAIT_PROFILE_ID: PROFILES_ROOT / "video" / "social_portrait_4x5.yaml",
+            SOCIAL_SQUARE_PROFILE_ID: PROFILES_ROOT / "video" / "social_square_1x1.yaml",
+            SOCIAL_PROFILE_ID: PROFILES_ROOT / "video" / "social_9x16_1080p.yaml",
+        }
+        for profile_id, yaml_file in expected_files.items():
+            loaded = production_registry.get(profile_id)
+            assert len(loaded.sha256) == 64
+            assert loaded.sha256 == hashlib.sha256(yaml_file.read_bytes()).hexdigest()
+            assert loaded.profile.domain == Domain.VIDEO
 
         social_loaded = production_registry.get(SOCIAL_PROFILE_ID)
         broadcast_loaded = production_registry.get(BROADCAST_PROFILE_ID)
+        olv_loaded = production_registry.get(DIGITAL_OLV_PROFILE_ID)
+        square_loaded = production_registry.get(SOCIAL_SQUARE_PROFILE_ID)
+        portrait_loaded = production_registry.get(SOCIAL_PORTRAIT_PROFILE_ID)
 
-        assert len(social_loaded.sha256) == 64
-        assert len(broadcast_loaded.sha256) == 64
-        assert social_loaded.sha256 == hashlib.sha256(social_file.read_bytes()).hexdigest()
-        assert (
-            broadcast_loaded.sha256
-            == hashlib.sha256(broadcast_file.read_bytes()).hexdigest()
-        )
-
-        assert social_loaded.profile.domain == Domain.VIDEO
         assert len(social_loaded.profile.variants) == 2
+        assert social_loaded.profile.rules["video.resolution"].allowed == [
+            "1080x1920",
+            "1440x2560",
+            "720x1280",
+        ]
         assert {z.kind for z in social_loaded.profile.safe_zones} == {"margin", "rect"}
 
-        assert broadcast_loaded.profile.domain == Domain.VIDEO
         assert broadcast_loaded.profile.variants == []
+        assert broadcast_loaded.profile.rules["container.format"].allowed == [
+            "mov,mp4,m4a,3gp,3g2,mj2",
+            "mxf",
+        ]
+        assert broadcast_loaded.profile.rules["video.codec"].allowed == [
+            "h264",
+            "prores",
+            "mpeg2video",
+        ]
+        assert broadcast_loaded.profile.rules["audio.codec"].allowed == [
+            "aac",
+            "pcm_s16le",
+            "pcm_s24le",
+        ]
         assert [z.kind for z in broadcast_loaded.profile.safe_zones] == [
             "margin",
             "margin",
+        ]
+
+        assert olv_loaded.profile.variants == []
+        assert olv_loaded.profile.safe_zones == []
+        assert olv_loaded.profile.rules["video.resolution"].allowed == [
+            "1920x1080",
+            "1280x720",
+        ]
+        assert olv_loaded.profile.rules["audio.loudness.integrated"].tol == 1.5
+
+        assert square_loaded.profile.variants == []
+        assert [z.kind for z in square_loaded.profile.safe_zones] == ["margin"]
+        assert square_loaded.profile.rules["video.resolution"].allowed == [
+            "1080x1080",
+            "1440x1440",
+        ]
+
+        assert portrait_loaded.profile.variants == []
+        assert {z.kind for z in portrait_loaded.profile.safe_zones} == {"margin", "rect"}
+        assert portrait_loaded.profile.rules["video.resolution"].allowed == [
+            "1080x1350",
+            "1440x1800",
         ]
 
 
@@ -273,6 +323,283 @@ class TestE2EVideoPassAndVariants:
         mov_checks = _checks_by_id(mov_verdict)
         assert mov_checks["video.codec"].measured == "prores"
         assert mov_checks["video.codec"].status == CheckStatus.PASS
+        assert mov_checks["audio.codec"].measured == "pcm_s16le"
+        assert mov_checks["audio.codec"].status == CheckStatus.PASS
+
+        mov_pcm24_asset = create_video_file(
+            tmp_path,
+            "broadcast_prores_pcm24.mov",
+            container="mov",
+            width=1920,
+            height=1080,
+            fps="25/1",
+            duration_s=0.4,
+            video_codec="prores_ks",
+            pix_fmt="yuv422p10le",
+            audio_codec="pcm_s24le",
+            audio_volume_db=BROADCAST_PASS_VOLUME_DB,
+        )
+        mov_pcm24_verdict = qa_engine.evaluate_file(
+            mov_pcm24_asset,
+            BROADCAST_PROFILE_ID,
+            evaluation_date=VALID_EVAL_DATE,
+            order_context=OrderContext(values={"video.duration_s": 0.4}),
+        )
+        assert mov_pcm24_verdict.verdict == VerdictStatus.PASS
+        assert _checks_by_id(mov_pcm24_verdict)["audio.codec"].measured == "pcm_s24le"
+
+    def test_social_vertical_pass_for_1440x2560_and_720x1280_resolutions(
+        self,
+        tmp_path: Path,
+        qa_engine: QAEngine,
+    ) -> None:
+        qhd_asset = create_video_file(
+            tmp_path,
+            "social_1440x2560.mp4",
+            container="mp4",
+            width=1440,
+            height=2560,
+            fps="25/1",
+            duration_s=0.5,
+            audio_volume_db=SOCIAL_PASS_VOLUME_DB,
+        )
+        qhd_verdict = qa_engine.evaluate_file(
+            qhd_asset,
+            SOCIAL_PROFILE_ID,
+            evaluation_date=VALID_EVAL_DATE,
+            order_context=OrderContext(values={"video.duration_s": 0.5}),
+        )
+        assert qhd_verdict.verdict == VerdictStatus.PASS
+        qhd_checks = _checks_by_id(qhd_verdict)
+        assert qhd_checks["video.resolution"].measured == "1440x2560"
+        assert qhd_checks["video.aspect_ratio"].measured == "9:16"
+        assert all(c.status == CheckStatus.PASS for c in qhd_checks.values())
+
+        hd_asset = create_video_file(
+            tmp_path,
+            "social_720x1280.mp4",
+            container="mp4",
+            width=720,
+            height=1280,
+            fps="30/1",
+            duration_s=0.5,
+            audio_volume_db=SOCIAL_PASS_VOLUME_DB,
+        )
+        hd_verdict = qa_engine.evaluate_file(
+            hd_asset,
+            SOCIAL_PROFILE_ID,
+            evaluation_date=VALID_EVAL_DATE,
+            order_context=OrderContext(values={"video.duration_s": 0.5}),
+        )
+        assert hd_verdict.verdict == VerdictStatus.PASS
+        assert _checks_by_id(hd_verdict)["video.resolution"].measured == "720x1280"
+
+    def test_digital_olv_16x9_pass_and_fail_e2e(
+        self,
+        tmp_path: Path,
+        qa_engine: QAEngine,
+    ) -> None:
+        olv_1080p_24 = create_video_file(
+            tmp_path,
+            "olv_1080p_24.mp4",
+            container="mp4",
+            width=1920,
+            height=1080,
+            fps="24/1",
+            duration_s=0.5,
+            audio_volume_db=SOCIAL_PASS_VOLUME_DB,
+        )
+        verdict_1080 = qa_engine.evaluate_file(
+            olv_1080p_24,
+            DIGITAL_OLV_PROFILE_ID,
+            evaluation_date=VALID_EVAL_DATE,
+            order_context=OrderContext(values={"video.duration_s": 0.5}),
+        )
+        assert verdict_1080.verdict == VerdictStatus.PASS
+        checks_1080 = _checks_by_id(verdict_1080)
+        assert checks_1080["video.fps"].measured == "24/1"
+        assert checks_1080["video.aspect_ratio"].measured == "16:9"
+        assert all(c.status == CheckStatus.PASS for c in checks_1080.values())
+
+        # -15.3 LUFS is within OLV +/- 1.5 LUFS tolerance (unlike social +/- 1.0 LUFS).
+        olv_720p_wider_lufs = create_video_file(
+            tmp_path,
+            "olv_720p_25.mp4",
+            container="mp4",
+            width=1280,
+            height=720,
+            fps="25/1",
+            duration_s=0.5,
+            audio_volume_db=SOCIAL_MARGIN_VOLUME_DB,
+        )
+        verdict_720 = qa_engine.evaluate_file(
+            olv_720p_wider_lufs,
+            DIGITAL_OLV_PROFILE_ID,
+            evaluation_date=VALID_EVAL_DATE,
+            order_context=OrderContext(values={"video.duration_s": 0.5}),
+        )
+        assert verdict_720.verdict == VerdictStatus.PASS
+        assert _checks_by_id(verdict_720)["video.resolution"].measured == "1280x720"
+        assert (
+            _checks_by_id(verdict_720)["audio.loudness.integrated"].status
+            == CheckStatus.PASS
+        )
+
+        # Wrong resolution/aspect ratio fails digital.olv.16x9.
+        wrong_aspect = create_video_file(
+            tmp_path,
+            "olv_wrong_1x1.mp4",
+            container="mp4",
+            width=1080,
+            height=1080,
+            fps="25/1",
+            duration_s=0.5,
+            audio_volume_db=SOCIAL_PASS_VOLUME_DB,
+        )
+        fail_verdict = qa_engine.evaluate_file(
+            wrong_aspect,
+            DIGITAL_OLV_PROFILE_ID,
+            evaluation_date=VALID_EVAL_DATE,
+            order_context=OrderContext(values={"video.duration_s": 0.5}),
+        )
+        assert fail_verdict.verdict == VerdictStatus.FAIL
+        assert _checks_by_id(fail_verdict)["video.aspect_ratio"].status == CheckStatus.FAIL
+
+    def test_social_square_1x1_pass_and_fail_e2e(
+        self,
+        tmp_path: Path,
+        qa_engine: QAEngine,
+    ) -> None:
+        sq_1080 = create_video_file(
+            tmp_path,
+            "square_1080.mp4",
+            container="mp4",
+            width=1080,
+            height=1080,
+            fps="25/1",
+            duration_s=0.5,
+            audio_volume_db=SOCIAL_PASS_VOLUME_DB,
+        )
+        verdict_1080 = qa_engine.evaluate_file(
+            sq_1080,
+            SOCIAL_SQUARE_PROFILE_ID,
+            evaluation_date=VALID_EVAL_DATE,
+            order_context=OrderContext(values={"video.duration_s": 0.5}),
+        )
+        assert verdict_1080.verdict == VerdictStatus.PASS
+        checks_1080 = _checks_by_id(verdict_1080)
+        assert checks_1080["video.resolution"].measured == "1080x1080"
+        assert checks_1080["video.aspect_ratio"].measured == "1:1"
+        assert all(c.status == CheckStatus.PASS for c in checks_1080.values())
+
+        sq_1440 = create_video_file(
+            tmp_path,
+            "square_1440.mp4",
+            container="mp4",
+            width=1440,
+            height=1440,
+            fps="30/1",
+            duration_s=0.5,
+            audio_volume_db=SOCIAL_PASS_VOLUME_DB,
+        )
+        verdict_1440 = qa_engine.evaluate_file(
+            sq_1440,
+            SOCIAL_SQUARE_PROFILE_ID,
+            evaluation_date=VALID_EVAL_DATE,
+            order_context=OrderContext(values={"video.duration_s": 0.5}),
+        )
+        assert verdict_1440.verdict == VerdictStatus.PASS
+        assert _checks_by_id(verdict_1440)["video.resolution"].measured == "1440x1440"
+
+        # Non-allowed 1:1 resolution (e.g. 720x720) fails resolution check even with 1:1 aspect ratio.
+        sq_720 = create_video_file(
+            tmp_path,
+            "square_720.mp4",
+            container="mp4",
+            width=720,
+            height=720,
+            fps="25/1",
+            duration_s=0.5,
+            audio_volume_db=SOCIAL_PASS_VOLUME_DB,
+        )
+        fail_verdict = qa_engine.evaluate_file(
+            sq_720,
+            SOCIAL_SQUARE_PROFILE_ID,
+            evaluation_date=VALID_EVAL_DATE,
+            order_context=OrderContext(values={"video.duration_s": 0.5}),
+        )
+        assert fail_verdict.verdict == VerdictStatus.FAIL
+        assert _checks_by_id(fail_verdict)["video.aspect_ratio"].status == CheckStatus.PASS
+        assert _checks_by_id(fail_verdict)["video.resolution"].status == CheckStatus.FAIL
+
+    def test_social_portrait_4x5_pass_not_specified_and_fail_e2e(
+        self,
+        tmp_path: Path,
+        qa_engine: QAEngine,
+    ) -> None:
+        p_1080x1350 = create_video_file(
+            tmp_path,
+            "portrait_1080x1350.mp4",
+            container="mp4",
+            width=1080,
+            height=1350,
+            fps="25/1",
+            duration_s=0.5,
+            audio_volume_db=SOCIAL_PASS_VOLUME_DB,
+        )
+        verdict_1080 = qa_engine.evaluate_file(
+            p_1080x1350,
+            SOCIAL_PORTRAIT_PROFILE_ID,
+            evaluation_date=VALID_EVAL_DATE,
+            order_context=OrderContext(values={"video.duration_s": 0.5}),
+        )
+        assert verdict_1080.verdict == VerdictStatus.PASS
+        checks_1080 = _checks_by_id(verdict_1080)
+        assert checks_1080["video.resolution"].measured == "1080x1350"
+        assert checks_1080["video.aspect_ratio"].measured == "4:5"
+        assert all(c.status == CheckStatus.PASS for c in checks_1080.values())
+
+        p_1440x1800 = create_video_file(
+            tmp_path,
+            "portrait_1440x1800.mp4",
+            container="mp4",
+            width=1440,
+            height=1800,
+            fps="30000/1001",
+            duration_s=0.5,
+            audio_volume_db=SOCIAL_PASS_VOLUME_DB,
+        )
+        verdict_no_order = qa_engine.evaluate_file(
+            p_1440x1800,
+            SOCIAL_PORTRAIT_PROFILE_ID,
+            evaluation_date=VALID_EVAL_DATE,
+            order_context=OrderContext(),
+        )
+        assert verdict_no_order.verdict == VerdictStatus.PASS
+        checks_1440 = _checks_by_id(verdict_no_order)
+        assert checks_1440["video.resolution"].measured == "1440x1800"
+        assert checks_1440["video.duration_s"].status == CheckStatus.NOT_SPECIFIED
+
+        # Vertical 9:16 asset evaluated against 4:5 profile yields FAIL.
+        wrong_9x16 = create_video_file(
+            tmp_path,
+            "portrait_wrong_9x16.mp4",
+            container="mp4",
+            width=1080,
+            height=1920,
+            fps="25/1",
+            duration_s=0.5,
+            audio_volume_db=SOCIAL_PASS_VOLUME_DB,
+        )
+        fail_verdict = qa_engine.evaluate_file(
+            wrong_9x16,
+            SOCIAL_PORTRAIT_PROFILE_ID,
+            evaluation_date=VALID_EVAL_DATE,
+            order_context=OrderContext(values={"video.duration_s": 0.5}),
+        )
+        assert fail_verdict.verdict == VerdictStatus.FAIL
+        assert _checks_by_id(fail_verdict)["video.aspect_ratio"].status == CheckStatus.FAIL
+        assert _checks_by_id(fail_verdict)["video.resolution"].status == CheckStatus.FAIL
 
 
 class TestE2EVideoReviewAndNotSpecified:

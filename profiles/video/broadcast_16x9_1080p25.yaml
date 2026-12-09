@@ -1,7 +1,7 @@
 profile_id: "broadcast.hd.1080p25"
 domain: "video"
 version: "1.0.0"
-description: "Broadcast HD 16:9 (1920x1080 @ 25 fps) delivery specification (EBU R128 -23.0 LUFS, frame-accurate)."
+description: "Broadcast HD 16:9 (1920x1080 @ 25 fps) delivery specification (MP4/MOV/MXF, EBU R128 -23.0 LUFS, frame-accurate)."
 
 source:
   url: "https://example.com/specs/video/broadcast-hd-1080p25"
@@ -16,12 +16,14 @@ rules:
   container.format:
     allowed:
       - "mov,mp4,m4a,3gp,3g2,mj2"
+      - "mxf"
     strength: "required"
     on_missing: "fail"
   video.codec:
     allowed:
       - "h264"
       - "prores"
+      - "mpeg2video"
     strength: "required"
     on_missing: "fail"
   video.resolution:
@@ -43,6 +45,13 @@ rules:
     on_missing: "review"
   audio.present:
     equals: true
+    strength: "required"
+    on_missing: "fail"
+  audio.codec:
+    allowed:
+      - "aac"
+      - "pcm_s16le"
+      - "pcm_s24le"
     strength: "required"
     on_missing: "fail"
   audio.sample_rate_hz:

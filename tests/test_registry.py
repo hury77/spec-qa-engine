@@ -7,6 +7,7 @@ import os
 import stat
 import traceback
 from pathlib import Path
+from typing import Dict
 
 import pytest
 
@@ -307,4 +308,179 @@ class TestQaRegressionsD1ToD4:
         assert reg_exc.value.__cause__ is None
         assert reg_exc.value.__context__ is None
         assert "secret" not in str(reg_exc.value)
+
+
+class TestYamlDuplicateAndUnhashableKeys:
+    @staticmethod
+    def _duplicate_key_payloads() -> Dict[str, bytes]:
+        base = _make_yaml("social.vertical.1080p").decode("utf-8")
+        return {
+            "root_profile_id": (
+                base + 'profile_id: "secret.duplicate.root_value"\n'
+            ).encode("utf-8"),
+            "source_nested": base.replace(
+                '  url: "https://example.com/spec"\n',
+                '  url: "https://example.com/spec"\n  url: "https://secret.internal/dup"\n',
+            ).encode("utf-8"),
+            "review_nested": base.replace(
+                "  valid_months: 6\n",
+                "  valid_months: 6\n  valid_months: 12\n",
+            ).encode("utf-8"),
+            "rules_mapping": (
+                base + '  video.codec:\n    equals: "secret_codec_override"\n'
+            ).encode("utf-8"),
+            "rule_operators": base.replace(
+                '    equals: "h264"\n',
+                '    equals: "h264"\n    equals: "secret_operator_override"\n',
+            ).encode("utf-8"),
+            "variants_when": (
+                base
+                + "variants:\n"
+                + "  - when:\n"
+                + '      video.fps: "25/1"\n'
+                + '      video.fps: "secret_fps_dup"\n'
+                + "    rules:\n"
+                + "      video.codec:\n"
+                + '        equals: "h264"\n'
+            ).encode("utf-8"),
+            "variants_rules": (
+                base
+                + "variants:\n"
+                + "  - when:\n"
+                + '      video.fps: "25/1"\n'
+                + "    rules:\n"
+                + "      video.codec:\n"
+                + '        equals: "h264"\n'
+                + "      video.codec:\n"
+                + '        equals: "secret_variant_rule_dup"\n'
+            ).encode("utf-8"),
+            "safe_zones_item": (
+                base
+                + "safe_zones:\n"
+                + '  - name: "title_safe"\n'
+                + "    top_pct: 10.0\n"
+                + "    top_pct: 20.0\n"
+                + "    bottom_pct: 10.0\n"
+                + "    left_pct: 5.0\n"
+                + "    right_pct: 5.0\n"
+            ).encode("utf-8"),
+            "yaml_merge_inline_dup": base.replace(
+                '    equals: "h264"\n',
+                '    <<: {equals: "h264", equals: "secret_merge_dup"}\n',
+            ).encode("utf-8"),
+            "yaml_merge_override_dup": base.replace(
+                '    equals: "h264"\n',
+                '    <<: {equals: "h264"}\n    equals: "secret_merge_override"\n',
+            ).encode("utf-8"),
+        }
+
+    @pytest.mark.parametrize(
+        "case_name",
+        [
+            "root_profile_id",
+            "source_nested",
+            "review_nested",
+            "rules_mapping",
+            "rule_operators",
+            "variants_when",
+            "variants_rules",
+            "safe_zones_item",
+            "yaml_merge_inline_dup",
+            "yaml_merge_override_dup",
+        ],
+    )
+    def test_duplicate_keys_rejected_across_bytes_file_and_registry(
+        self,
+        tmp_path: Path,
+        case_name: str,
+    ) -> None:
+        payload = self._duplicate_key_payloads()[case_name]
+        secret_dir = tmp_path / "secret_dup_client_dir"
+        secret_dir.mkdir(parents=True, exist_ok=True)
+        secret_file = secret_dir / "secret_dup_profile.yaml"
+        secret_file.write_bytes(payload)
+
+        forbidden = (
+            str(tmp_path),
+            tmp_path.name,
+            str(secret_dir),
+            "secret_dup_client_dir",
+            "secret_dup_profile.yaml",
+            "secret_dup_profile",
+            "secret.duplicate.root_value",
+            "secret.internal",
+            "secret_codec_override",
+            "secret_operator_override",
+            "secret_fps_dup",
+            "secret_variant_rule_dup",
+            "secret_merge_dup",
+            "secret_merge_override",
+        )
+
+        with pytest.raises(ProfileLoadError) as exc_bytes:
+            load_profile_from_bytes(payload)
+        assert exc_bytes.value.__cause__ is None
+        assert exc_bytes.value.__context__ is None
+        _assert_no_path_leak(exc_bytes.value, *forbidden)
+
+        with pytest.raises(ProfileLoadError) as exc_file:
+            load_profile_from_file(secret_file)
+        assert exc_file.value.__cause__ is None
+        assert exc_file.value.__context__ is None
+        _assert_no_path_leak(exc_file.value, *forbidden)
+
+        with pytest.raises(ProfileLoadError) as exc_reg:
+            ProfileRegistry([secret_dir])
+        assert exc_reg.value.__cause__ is None
+        assert exc_reg.value.__context__ is None
+        _assert_no_path_leak(exc_reg.value, *forbidden)
+
+    @pytest.mark.parametrize(
+        "unhashable_yaml",
+        [
+            b'[secret_key_a, secret_key_b]: "value"\n',
+            b'{secret_map_key: 1}: "value"\n',
+            b'rules:\n  ? [secret_nested_list_key]\n  : {equals: "h264"}\n',
+            b'rules:\n  ? !!set {secret_set_key: null}\n  : {equals: "h264"}\n',
+        ],
+    )
+    def test_unhashable_yaml_keys_raise_clean_redacted_profile_load_error(
+        self,
+        tmp_path: Path,
+        unhashable_yaml: bytes,
+    ) -> None:
+        secret_dir = tmp_path / "secret_unhashable_dir"
+        secret_dir.mkdir(parents=True, exist_ok=True)
+        secret_file = secret_dir / "secret_unhashable.yaml"
+        secret_file.write_bytes(unhashable_yaml)
+
+        forbidden = (
+            str(tmp_path),
+            tmp_path.name,
+            "secret_unhashable_dir",
+            "secret_unhashable.yaml",
+            "secret_key_a",
+            "secret_key_b",
+            "secret_map_key",
+            "secret_nested_list_key",
+            "secret_set_key",
+        )
+
+        with pytest.raises(ProfileLoadError) as exc_bytes:
+            load_profile_from_bytes(unhashable_yaml)
+        assert exc_bytes.value.__cause__ is None
+        assert exc_bytes.value.__context__ is None
+        _assert_no_path_leak(exc_bytes.value, *forbidden)
+
+        with pytest.raises(ProfileLoadError) as exc_file:
+            load_profile_from_file(secret_file)
+        assert exc_file.value.__cause__ is None
+        assert exc_file.value.__context__ is None
+        _assert_no_path_leak(exc_file.value, *forbidden)
+
+        with pytest.raises(ProfileLoadError) as exc_reg:
+            ProfileRegistry([secret_dir])
+        assert exc_reg.value.__cause__ is None
+        assert exc_reg.value.__context__ is None
+        _assert_no_path_leak(exc_reg.value, *forbidden)
 

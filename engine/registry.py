@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import math
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Set, Tuple, Union
+from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
 
 import yaml
 from pydantic import ValidationError
@@ -28,6 +29,111 @@ class ProfileNotFoundError(ProfileLoadError):
 
 class DuplicateProfileError(ProfileLoadError):
     """Raised when two distinct profile files declare the same profile_id."""
+
+
+class _UniqueKeySafeLoader(yaml.SafeLoader):
+    """SafeLoader subclass rejecting duplicate or unhashable mapping keys at all levels."""
+
+    def _validate_merge_sources(
+        self,
+        node: yaml.MappingNode,
+        ancestors: Optional[Set[int]] = None,
+    ) -> None:
+        active = set() if ancestors is None else ancestors
+        node_id = id(node)
+        if node_id in active:
+            raise ProfileLoadError("Invalid cyclic YAML merge in profile payload.")
+        active.add(node_id)
+        try:
+            merge_tag_count = 0
+            for key_node, value_node in node.value:
+                if key_node.tag != "tag:yaml.org,2002:merge":
+                    continue
+                merge_tag_count += 1
+                if merge_tag_count > 1:
+                    raise ProfileLoadError(
+                        "Duplicate YAML mapping key detected in profile payload."
+                    )
+                if isinstance(value_node, yaml.MappingNode):
+                    self._construct_unique_mapping(
+                        value_node,
+                        deep=False,
+                        ancestors=active,
+                    )
+                elif isinstance(value_node, yaml.SequenceNode):
+                    merged_keys: Dict[Any, bool] = {}
+                    saw_nan = False
+                    for subnode in value_node.value:
+                        if not isinstance(subnode, yaml.MappingNode):
+                            continue
+                        sub_map = self._construct_unique_mapping(
+                            subnode,
+                            deep=False,
+                            ancestors=active,
+                        )
+                        for sub_key in sub_map:
+                            if isinstance(sub_key, float) and math.isnan(sub_key):
+                                if saw_nan:
+                                    raise ProfileLoadError(
+                                        "Duplicate YAML mapping key detected in profile payload."
+                                    )
+                                saw_nan = True
+                            elif sub_key in merged_keys:
+                                raise ProfileLoadError(
+                                    "Duplicate YAML mapping key detected in profile payload."
+                                )
+                            else:
+                                merged_keys[sub_key] = True
+        finally:
+            active.discard(node_id)
+
+    def _construct_unique_mapping(
+        self,
+        node: yaml.Node,
+        deep: bool = False,
+        ancestors: Optional[Set[int]] = None,
+    ) -> Dict[Any, Any]:
+        if not isinstance(node, yaml.MappingNode):
+            raise ProfileLoadError("Invalid YAML syntax in profile payload.")
+
+        self._validate_merge_sources(node, ancestors=ancestors)
+        self.flatten_mapping(node)
+
+        mapping: Dict[Any, Any] = {}
+        saw_nan_key = False
+        for key_node, value_node in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            unhashable = False
+            is_duplicate = False
+            try:
+                is_duplicate = key in mapping
+            except TypeError:
+                unhashable = True
+            if unhashable:
+                raise ProfileLoadError(
+                    "Invalid unhashable YAML key in profile payload."
+                ) from None
+
+            if isinstance(key, float) and math.isnan(key):
+                if saw_nan_key:
+                    raise ProfileLoadError(
+                        "Duplicate YAML mapping key detected in profile payload."
+                    )
+                saw_nan_key = True
+            elif is_duplicate:
+                raise ProfileLoadError(
+                    "Duplicate YAML mapping key detected in profile payload."
+                )
+
+            mapping[key] = self.construct_object(value_node, deep=deep)
+        return mapping
+
+    def construct_mapping(
+        self,
+        node: yaml.Node,
+        deep: bool = False,
+    ) -> Dict[Any, Any]:
+        return self._construct_unique_mapping(node, deep=deep)
 
 
 @dataclass(frozen=True)
@@ -73,10 +179,16 @@ def load_profile_from_bytes(raw_bytes: bytes) -> LoadedProfile:
 
     parse_err: Optional[ProfileLoadError] = None
     try:
-        parsed = yaml.safe_load(yaml_text)
-    except (yaml.YAMLError, ValueError, RecursionError):
+        parsed = yaml.load(yaml_text, Loader=_UniqueKeySafeLoader)
+    except ProfileLoadError as exc:
+        exc.__cause__ = None
+        exc.__context__ = None
+        parse_err = exc
+    except (yaml.YAMLError, ValueError, TypeError, RecursionError):
         parse_err = ProfileLoadError("Invalid YAML syntax in profile payload.")
     if parse_err is not None:
+        parse_err.__cause__ = None
+        parse_err.__context__ = None
         raise parse_err from None
 
     if parsed is None:

@@ -141,7 +141,7 @@ Struktura zwracana przez każdy ekstraktor domenowy (`domains/video/`, docelowo 
     "video.fps": "25/1",
     "video.duration_s": 15.0,
     "audio.codec": "aac",
-    "audio.sample_rate": 48000,
+    "audio.sample_rate_hz": 48000,
     "audio.channels": 2,
     "audio.loudness.integrated": -23.1
   },

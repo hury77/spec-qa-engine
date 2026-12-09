@@ -7,6 +7,14 @@ from engine.evaluator import (
     evaluate_profile,
     resolve_rules,
 )
+from engine.presenter import (
+    HumanCheckItem,
+    HumanFlagItem,
+    HumanVerdictReport,
+    ProfileOption,
+    present_profile,
+    present_verdict,
+)
 from engine.registry import (
     DuplicateProfileError,
     LoadedProfile,
@@ -65,12 +73,16 @@ __all__ = [
     "EvaluationResult",
     "FactSet",
     "Flag",
+    "HumanCheckItem",
+    "HumanFlagItem",
+    "HumanVerdictReport",
     "LoadedProfile",
     "OnMissing",
     "OrderContext",
     "Profile",
     "ProfileLoadError",
     "ProfileNotFoundError",
+    "ProfileOption",
     "ProfileRegistry",
     "ProfileValidationError",
     "QAEngine",
@@ -93,5 +105,7 @@ __all__ = [
     "evaluate_profile",
     "load_profile_from_bytes",
     "load_profile_from_file",
+    "present_profile",
+    "present_verdict",
     "resolve_rules",
 ]

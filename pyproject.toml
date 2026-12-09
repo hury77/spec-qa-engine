@@ -5,10 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "spec-qa-engine"
 version = "0.1.0"
+description = "Offline deterministic QA specification engine for video and HTML5 assets."
 requires-python = ">=3.9"
 dependencies = [
-    "pyyaml",
     "pydantic>=2.0",
+    "PyYAML>=6.0",
 ]
 
 [project.optional-dependencies]

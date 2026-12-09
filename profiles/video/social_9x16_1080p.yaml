@@ -1,0 +1,107 @@
+profile_id: "social.vertical.1080p"
+domain: "video"
+version: "1.0.0"
+description: "Vertical 9:16 Full HD (1080x1920) social video specification (H.264/AAC, EBU R128 -14.0 LUFS)."
+
+source:
+  url: "https://example.com/specs/video/social-vertical-1080p"
+  files: []
+
+review:
+  reviewed_by: "qa-engineering"
+  reviewed_on: "2026-12-01"
+  valid_months: 6
+
+rules:
+  container.format:
+    allowed:
+      - "mov,mp4,m4a,3gp,3g2,mj2"
+    strength: "required"
+    on_missing: "fail"
+  video.codec:
+    equals: "h264"
+    strength: "required"
+    on_missing: "fail"
+  video.pix_fmt:
+    equals: "yuv420p"
+    strength: "required"
+    on_missing: "fail"
+  video.resolution:
+    equals: "1080x1920"
+    strength: "required"
+    on_missing: "fail"
+  video.aspect_ratio:
+    equals: "9:16"
+    strength: "required"
+    on_missing: "fail"
+  video.fps:
+    allowed:
+      - "25/1"
+      - "30/1"
+      - "30000/1001"
+    strength: "required"
+    on_missing: "fail"
+  video.duration_s:
+    from_order: true
+    tol_frames: 1
+    strength: "required"
+    on_missing: "review"
+  audio.present:
+    equals: true
+    strength: "required"
+    on_missing: "fail"
+  audio.codec:
+    equals: "aac"
+    strength: "required"
+    on_missing: "review"
+  audio.sample_rate_hz:
+    equals: 48000
+    strength: "required"
+    on_missing: "review"
+  audio.channels:
+    equals: 2
+    strength: "required"
+    on_missing: "review"
+  audio.loudness.integrated:
+    target: -14.0
+    tol: 1.0
+    measure: "ebu_r128"
+    measurement_margin: 0.5
+    strength: "required"
+    on_missing: "review"
+  audio.true_peak_db:
+    max: -1.0
+    measure: "ebu_r128"
+    measurement_margin: 0.3
+    strength: "required"
+    on_missing: "review"
+
+variants:
+  - when:
+      video.fps: "25/1"
+    rules:
+      video.duration_s:
+        from_order: true
+        tol_frames: 2
+        strength: "required"
+        on_missing: "review"
+  - when:
+      video.fps: "30000/1001"
+    rules:
+      video.duration_s:
+        from_order: true
+        tol_frames: 3
+        strength: "required"
+        on_missing: "review"
+
+safe_zones:
+  - name: "title_safe"
+    top_pct: 14.0
+    bottom_pct: 20.0
+    left_pct: 6.0
+    right_pct: 6.0
+  - name: "cta_overlay"
+    x_pct: 0.0
+    y_pct: 80.0
+    w_pct: 100.0
+    h_pct: 20.0
